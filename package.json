@@ -1,6 +1,6 @@
 {
   "name": "opencode-session-review",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Review OpenCode permission prompts with the active session model before they reach T3 Code.",
   "type": "module",
   "license": "MIT",

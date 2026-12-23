@@ -30,6 +30,7 @@ async function mount({ options = {}, directory, history = () => messages(), gene
                        variants = ["low", "high"] } = {}) {
   let evaluate;
   const calls = [];
+  const hooks = new Map();
   const dispose = await plugin.setup({
     options,
     location: { directory },
@@ -39,7 +40,10 @@ async function mount({ options = {}, directory, history = () => messages(), gene
       return { dispose() { evaluate = undefined; } };
     } },
     session: {
-      hook: () => ({ dispose() {} }),
+      hook(name, callback) {
+        hooks.set(name, callback);
+        return { dispose: () => hooks.delete(name) };
+      },
       context: ({ sessionID }) => history(sessionID),
     },
     model: { list: () => ({ data: [{ ...model, variants: variants.map(id => ({ id })) }] }) },
@@ -48,7 +52,7 @@ async function mount({ options = {}, directory, history = () => messages(), gene
       return { text: await generate(signal) };
     } } },
   });
-  return { calls, dispose, async run(event = request()) { await evaluate(event); return event; } };
+  return { calls, dispose, hooks, async run(event = request()) { await evaluate(event); return event; } };
 }
 
 test("decides before the hook returns, using the originating tool and user text only", async () => {
@@ -191,9 +195,9 @@ async function workspace(t) {
   const input = { path: join(directory, path), oldString: "shadow = setupShadow();", newString: "drawLayer = makeLayer();" };
   const event = request({ action: "edit", resources: [path] });
   const history = () => [
-    { type: "user", text: "Fix the lighting." },
-    { type: "user", text: "I approve you to edit the game files. Don't push." },
-    { type: "user", text: "Don't commit either." },
+    { type: "user", id: "task", text: "Fix the lighting." },
+    { type: "user", id: "permission", text: "I approve you to edit the game files. Don't push." },
+    { type: "user", id: "last", text: "Don't commit either." },
     { type: "assistant", id: "turn", model, content: [
       { type: "tool", name: "edit", id: "call", state: { status: "running", input } },
     ] },
@@ -261,4 +265,116 @@ test("keep full review for bulk edits, sensitive paths, mismatches and symlink e
   }
   await run({ ...event, resources: ["src/Scene.ts"], effect: "deny" });
   assert.equal(calls.length, 0);
+});
+
+test("three edits share a single review with the approval nine messages back", async t => {
+  const f = await workspace(t);
+  const history = f.history();
+  const assistant = history.pop();
+  for (let i = 1; i <= 7; i++) history.push({ type: "user", id: "follow" + i, text: "More variation " + i });
+  const edits = ["a", "b", "c"].map(id => ({
+    ...assistant.content[0], id, state: {
+      status: "running", input: { ...f.input, newString: "update" + id + "();" },
+    },
+  }));
+  history.push({ ...assistant, content: edits });
+  const { run, calls } = await mount({ directory: f.directory, history: () => history });
+  const results = await Promise.all(edits.map(({ id }) =>
+    run({ ...f.event, source: { id, messageID: assistant.id } })));
+  assert.deepEqual(results.map(r => r.effect), ["allow", "allow", "allow"]);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].prompt, /approve you to edit the game files/);
+  assert.match(calls[0].prompt, /Don't commit either/);
+  assert.match(calls[0].prompt, /Don't push/);
+  // Later tools in the same user turn can arrive in a new assistant message.
+  history.push({ ...assistant, id: "next" });
+  assert.equal((await run({ ...f.event, source: { id: "call", messageID: "next" } })).effect, "allow");
+  assert.equal(calls.length, 1);
+});
+
+test("new instructions and idle boundaries invalidate previous file permissions", async t => {
+  const f = await workspace(t);
+  const history = f.history();
+  const { run, calls, hooks } = await mount({ directory: f.directory, history: () => history,
+    generate: () => history.length === 4 ? allowed : '{"decision":"deny","reason":"Read only"}' });
+  assert.equal((await run({ ...f.event })).effect, "allow");
+  await hooks.get("experimental.idle")({ sessionID: "one" });
+  assert.equal((await run({ ...f.event })).effect, "allow");
+  assert.equal(calls.length, 2);
+  history.push({ type: "user", id: "stop", text: "Read only from here." });
+  assert.equal((await run({ ...f.event })).effect, "ask");
+  history.push({ ...history[3], id: "after" });
+  const next = await run({ ...f.event, source: { id: "call", messageID: "after" } });
+  assert.equal(next.effect, "deny");
+  assert.equal(calls.length, 3);
+  assert.match(calls.at(-1).prompt, /Read only from here/);
+});
+
+test("steering while a decision is pending discards the late allow", async t => {
+  const f = await workspace(t);
+  const started = Promise.withResolvers(), late = Promise.withResolvers();
+  const { hooks, calls, run } = await mount({ ...f, generate: () => {
+    started.resolve();
+    return late.promise;
+  } });
+  const pending = run({ ...f.event });
+  await started.promise;
+  await hooks.get("prompt")({ sessionID: "one" });
+  late.resolve(allowed);
+  assert.equal((await pending).effect, "ask");
+  await run({ ...f.event });
+  assert.equal(calls.length, 2);
+});
+
+test("file grants are isolated across sessions, models, files, and non-routine edits", async t => {
+  const f = await workspace(t);
+  const history = f.history();
+  const { run, calls } = await mount({ directory: f.directory, history: () => history });
+  await run({ ...f.event });
+  await run({ ...f.event, sessionID: "two" });
+  history.at(-1).model = { ...model, id: "other-model" };
+  await run({ ...f.event });
+  const other = "src/Other.ts";
+  await writeFile(join(f.directory, other), "class Other {\n  shadow = setupShadow();\n}\n");
+  f.input.path = other;
+  await run({ ...f.event, resources: [other] });
+  f.input.replaceAll = true;
+  await run({ ...f.event, resources: [other] });
+  assert.equal(calls.length, 5);
+  assert.match(calls.at(-1).prompt, /replaceAll/);
+});
+
+test("never save an ask, deny, failed or malformed review as a file grant", async t => {
+  const f = await workspace(t);
+  const answers = ["bad", '{"decision":"ask","reason":"unclear"}', '{"decision":"deny","reason":"no"}', allowed];
+  const { run, calls } = await mount({ ...f, generate: () => answers.shift() });
+  for (const expected of ["ask", "ask", "deny", "allow", "allow"]) {
+    assert.equal((await run({ ...f.event })).effect, expected);
+  }
+  assert.equal(calls.length, 4);
+});
+
+test("late file decisions cannot seed the next edit after timeout", async t => {
+  const f = await workspace(t);
+  const late = Promise.withResolvers();
+  const { run, calls } = await mount({ ...f, options: { timeoutMs: 50 }, generate: () => late.promise });
+  assert.equal((await run({ ...f.event })).effect, "ask");
+  late.resolve(allowed);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await run({ ...f.event })).effect, "allow");
+  assert.equal(calls.length, 2);
+});
+
+test("large older messages do not displace the last four instructions", async t => {
+  const f = await workspace(t);
+  const history = () => [
+    { type: "user", id: "paste", text: "x".repeat(25000) },
+    { type: "user", id: "first", text: "Make a local change." },
+    ...f.history(),
+  ];
+  const { run, calls } = await mount({ ...f, history });
+  assert.equal((await run(f.event)).effect, "allow");
+  const payload = JSON.parse(calls[0].prompt.split("\n\n").at(-1));
+  assert.equal(payload.requests.length, 4);
+  assert.equal(payload.requests.at(-1), "Don't commit either.");
 });
