@@ -58,11 +58,13 @@ off → none → minimal → low → medium → high → xhigh → max
 
 If no known variant exists, the original selection or model default stays in effect. The plugin cannot tell whether an unlabelled model default includes reasoning. If `low` finds no recognized reasoning level and the catalog or thread explicitly indicates Off or None, it leaves the decision to you.
 
-Two optional settings apply globally. `providerID` limits reviews to one provider ID (default `omlx`). `timeoutMs` sets the total review deadline (default 30000). Check that the provider points to your intended endpoint. The provider ID alone cannot guarantee local inference.
+Two optional settings apply globally. `providerID` limits reviews to one provider ID (default `omlx`). `timeoutMs` sets the total review deadline for all actions. The defaults are 60 seconds for edit permissions and 30 seconds otherwise. Check that the provider points to your intended endpoint. The provider ID alone cannot guarantee local inference.
 
 ## What can be approved
 
 - OpenCode evaluates its rules first. Existing allows and denials are unchanged. Only pending `ask` decisions for matched tool calls are reviewed.
+- For an ordinary single replacement in an existing workspace source file, the model decides whether the user authorized editing that path. This lets a refactor remove an old implementation before a later edit adds its replacement. Each edit still needs a decision. Permission to edit never grants permission to run a command, commit, or push.
+- File-level review requires one matching path and a regular, non-executable file inside the workspace. Bulk replacements, empty replacements, whole-file writes, hidden paths, and other tools keep the full operational review. If the file cannot be checked, OpenCode asks you.
 - A review can allow this action once, deny it with a reason, or leave it for a person. Missing context, oversized input, unrecognized responses, timeouts and errors leave the prompt in place. No ongoing grants are created.
 - T3's OpenCode adapter can issue the same requests in **Supervised** and **Auto**. The plugin cannot tell those modes apart. Disable the plugin if you need manual approval for every request. T3's own separate approval checks remain in effect.
 
@@ -70,7 +72,7 @@ Two optional settings apply globally. `providerID` limits reviews to one provide
 
 Enabling the plugin delegates real permission decisions to a model. Models can make mistakes or follow malicious instructions embedded in data. Keep explicit deny rules and isolation for anything the model must never authorize. Use a trusted provider and workspace.
 
-The reviewer receives up to four preceding user messages, the requested action, resources, tool name and full tool input. It receives no assistant reasoning, tool results or attachments. The plugin skips some common secret patterns and inputs over 24,000 serialized characters. Those checks cannot detect all sensitive information. The plugin writes no review logs. OpenCode and the chosen provider may log requests.
+The reviewer receives up to four preceding user messages. File-level review sends the relative path and omits the replacement text, so it cannot judge the contents of the proposed change. Full operational review sends the requested action, resources, tool name and full tool input. Neither includes assistant reasoning, tool results or attachments. The plugin skips some common secret patterns and inputs over 24,000 serialized characters. Those checks cannot detect all sensitive information. The plugin writes no review logs. OpenCode and the chosen provider may log requests.
 
 ## Development
 

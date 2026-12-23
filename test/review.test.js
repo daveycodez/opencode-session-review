@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import plugin from "../dist/index.js";
 
 const allowed = JSON.stringify({ decision: "allow", reason: "Routine check" });
@@ -23,12 +26,13 @@ function messages(selected = model) {
   ];
 }
 
-async function mount({ options = {}, history = () => messages(), generate = () => allowed,
+async function mount({ options = {}, directory, history = () => messages(), generate = () => allowed,
                        variants = ["low", "high"] } = {}) {
   let evaluate;
   const calls = [];
   const dispose = await plugin.setup({
     options,
+    location: { directory },
     permission: { hook(name, fn) {
       assert.equal(name, "evaluate");
       evaluate = fn;
@@ -175,4 +179,86 @@ test("accepts one fenced JSON decision, never a fragment of a longer reply", asy
     const { run } = await mount({ generate: () => reply });
     assert.equal((await run()).effect, expected);
   }
+});
+
+async function workspace(t) {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "review-test-")));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const directory = join(dir, "workspace");
+  const path = "src/Scene.ts";
+  await mkdir(join(directory, "src"), { recursive: true });
+  await writeFile(join(directory, path), "class Scene {\n  shadow = setupShadow();\n  draw() {}\n}\n");
+  const input = { path: join(directory, path), oldString: "shadow = setupShadow();", newString: "drawLayer = makeLayer();" };
+  const event = request({ action: "edit", resources: [path] });
+  const history = () => [
+    { type: "user", text: "Fix the lighting." },
+    { type: "user", text: "I approve you to edit the game files. Don't push." },
+    { type: "user", text: "Don't commit either." },
+    { type: "assistant", id: "turn", model, content: [
+      { type: "tool", name: "edit", id: "call", state: { status: "running", input } },
+    ] },
+  ];
+  return { directory, input, event, history };
+}
+
+test("a partial source edit reviews file scope without judging the code being replaced", async t => {
+  const fixture = await workspace(t);
+  const { run, calls } = await mount(fixture);
+  assert.equal((await run(fixture.event)).effect, "allow");
+  const { requests, path } = JSON.parse(calls[0].prompt.split("\n\n").at(-1));
+  assert.equal(path, "src/Scene.ts");
+  assert.equal(requests.length, 3);
+  assert.match(requests[1], /Don't push/);
+  assert.match(requests[2], /Don't commit/);
+  assert.doesNotMatch(calls[0].prompt, /setupShadow|makeLayer/);
+  assert.deepEqual(calls[0].model, { ...model, variant: "low" });
+});
+
+test("workspace edits require authorization and cannot overrule a denial", async t => {
+  const fixture = await workspace(t);
+  const noEdit = () => [{ type: "user", text: "Only inspect the file. No edits." }, fixture.history().at(-1)];
+  const { run, calls } = await mount({ ...fixture, history: noEdit, generate: () =>
+    JSON.stringify({ decision: "deny", reason: "Read only" }) });
+  assert.equal((await run(fixture.event)).effect, "deny");
+  assert.match(calls[0].prompt, /No edits/);
+  const failed = await mount({ ...fixture, generate: () => "invalid" });
+  assert.equal((await failed.run({ ...fixture.event, effect: "ask" })).effect, "ask");
+});
+
+test("file approval never carries over to shell actions", async t => {
+  const fixture = await workspace(t);
+  const records = fixture.history();
+  const command = "git status --short";
+  records.at(-1).content.push({ type: "tool", id: "other", name: "shell",
+    state: { status: "running", input: { command } } });
+  const { run, calls } = await mount({ ...fixture, history: () => records });
+  await run(fixture.event);
+  await run(request({ resources: [command], source: { messageID: "turn", id: "other" } }));
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].prompt, /git status --short/);
+  assert.match(calls[1].prompt, /Don't commit/);
+});
+
+test("keep full review for bulk edits, sensitive paths, mismatches and symlink escapes", async t => {
+  const { directory, event, history, input } = await workspace(t);
+  const file = join(directory, "..", "other.ts");
+  await writeFile(file, "external file");
+  await symlink(file, join(directory, "outside.ts"));
+  const { run, calls } = await mount({ directory, history });
+  for (const [path, resources, change] of [
+    ["src/Scene.ts", ["other.ts"], {}],
+    ["src/Scene.ts", ["src/Scene.ts", "extra.ts"], {}],
+    ["src/Scene.ts", null, { replaceAll: true }],
+    ["src/Scene.ts", null, { newString: "" }],
+    ["src/Scene.ts", null, { oldString: "x".repeat(100) }],
+    ["vite.config.ts"], [".github/build.ts"], ["../other.ts"], ["outside.ts"],
+  ]) {
+    const h = history();
+    h.at(-1).content[0].state.input = { ...input, path, ...change };
+    const check = await mount({ directory, history: () => h });
+    await check.run({ ...event, resources: resources ?? [path] });
+    assert.match(check.calls[0].prompt, /"oldString"/, path);
+  }
+  await run({ ...event, resources: ["src/Scene.ts"], effect: "deny" });
+  assert.equal(calls.length, 0);
 });
