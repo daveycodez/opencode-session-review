@@ -127,11 +127,36 @@ test("lowest adapts to the live catalog without changing the session", async () 
   }
 });
 
+test("low chooses the least reasoning-enabled variant, even when the thread is off", async () => {
+  const selected = { ...model, variant: "off" };
+  for (const [variants, expected] of [
+    [["high", "off", "low"], "low"], [["high", "off"], "high"],
+    [["none", "low", "minimal"], "minimal"], [["xhigh", "medium"], "medium"],
+  ]) {
+    const { run, calls } = await mount({
+      options: { reviewEffort: "low" }, variants, history: () => messages(selected),
+    });
+    assert.equal((await run()).effect, "allow");
+    assert.deepEqual(calls[0].model, { ...selected, variant: expected });
+    assert.equal(selected.variant, "off");
+  }
+});
+
+test("low asks the user if only disabled reasoning is available", async () => {
+  for (const variants of [["off"], ["none"]]) {
+    const { run, calls } = await mount({ options: { reviewEffort: "low" }, variants });
+    assert.equal((await run()).effect, "ask");
+    assert.equal(calls.length, 0);
+  }
+});
+
 test("no variant is invented for a model with no effort controls", async () => {
   const plain = { id: "demo", providerID: "omlx" };
-  const { run, calls } = await mount({ history: () => messages(plain), variants: [] });
-  await run();
-  assert.deepEqual(calls[0].model, plain);
+  for (const reviewEffort of ["low", "lowest"]) {
+    const { run, calls } = await mount({ options: { reviewEffort }, history: () => messages(plain), variants: [] });
+    await run();
+    assert.deepEqual(calls[0].model, plain);
+  }
 });
 
 test("inherit follows the thread effort even if Off is available", async () => {

@@ -12,7 +12,9 @@ type Verdict = { decision: "allow" | "ask" | "deny"; reason: string };
 
 // OpenCode's catalog order isn't a ranking. Never invent a variant or
 // override model settings with a provider-specific "disable thinking" flag.
-const effortOrder = ["off", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
+const disabledEfforts = ["off", "none"];
+const thinkingEfforts = ["minimal", "low", "medium", "high", "xhigh", "max"];
+const allEfforts = [...disabledEfforts, ...thinkingEfforts];
 
 function parse(text: string): Verdict | undefined {
   // Some models fence the complete JSON reply. Never extract a decision
@@ -57,11 +59,17 @@ async function review(ctx: Plugin.Context, event: PermissionEvaluation, signal: 
       /(?:^|[^\w])\.env\b|-----BEGIN [^"]*PRIVATE KEY-----|\bBearer\s+\S+|\bsk-[\w-]{16,}/i.test(payload)) return;
 
   let reviewer = model;
-  if ((ctx.options.reviewEffort ?? "lowest") === "lowest") {
+  const effort = ctx.options.reviewEffort ?? "lowest";
+  if (effort === "lowest" || effort === "low") {
     const { data } = await ctx.model.list({}, { signal });
     signal.throwIfAborted();
     const current = data.find(m => m.providerID === model.providerID && m.id === model.id);
-    const variant = effortOrder.find(id => current?.variants.some(v => v.id === id));
+    const available = new Set(current?.variants.map(v => v.id));
+    const order = effort === "low" ? thinkingEfforts : allEfforts;
+    const variant = order.find(id => available.has(id));
+    // Don't silently review with reasoning off if only disabled levels exist.
+    if (effort === "low" && !variant &&
+        disabledEfforts.some(id => available.has(id) || model.variant === id)) return;
     if (variant) reviewer = { ...model, variant };
   }
   const response = await ctx.experimental.generate.text({

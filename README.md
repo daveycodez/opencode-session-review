@@ -9,7 +9,7 @@ The plugin uses the provider and model from the exact message that made the tool
 Use the OpenCode 2 installation that T3 Code runs. This plugin was tested with OpenCode 2.6.7. The compiled JavaScript is included in the repository, with no runtime package dependencies.
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/daveycodez/opencode-session-review.git
+git clone --branch v0.2.0 --depth 1 https://github.com/daveycodez/opencode-session-review.git
 cd opencode-session-review
 node -p "require('node:url').pathToFileURL(process.cwd()).href"
 ```
@@ -21,7 +21,7 @@ In the OpenCode global configuration for that installation, add the **directory 
   "plugins": [
     {
       "package": "file:///absolute/path/to/opencode-session-review",
-      "options": { "reviewEffort": "lowest" }
+      "options": { "reviewEffort": "low" }
     }
   ]
 }
@@ -33,20 +33,26 @@ In T3 Code, select **OpenCode**, choose an oMLX model, and leave permissions on 
 
 ## One effort setting for every model
 
-`reviewEffort` defaults to `lowest`. For each review, the plugin looks up the current model's advertised variants and selects the first available ID in this order:
+`reviewEffort` changes only the review call. All models use the same setting.
+
+- `low` picks the lowest recognized effort that keeps reasoning enabled. It skips Off and None.
+- `lowest` (default) includes Off and None for compatibility with v0.1.0.
+- `inherit` uses the effort you selected in the thread.
+
+The plugin checks advertised variant IDs in this order, starting at `minimal` for `low`:
 
 ```text
 off → none → minimal → low → medium → high → xhigh → max
 ```
 
-| Available variants | Coding effort | Reviewer |
-| --- | --- | --- |
-| Off, High | High | Off |
-| Low, High | High | Low |
-| High | High | High |
-| None advertised | Model default | Model default |
+| Available variants | Coding effort | `low` | `lowest` | `inherit` |
+| --- | --- | --- | --- | --- |
+| Off, Low, High | High | Low | Off | High |
+| Off, High | High | High | Off | High |
+| None, Minimal, Low | Low | Minimal | None | Low |
+| Low, High | High | Low | Low | High |
 
-If no known variant exists, the reviewer inherits the original selection. Set `reviewEffort` to `inherit` to always use the thread's variant. Both modes leave the conversation's effort unchanged.
+If no known variant exists, the original selection or model default stays in effect. The plugin cannot tell whether an unlabelled model default includes reasoning. If `low` finds no recognized reasoning level and the catalog or thread explicitly indicates Off or None, it leaves the decision to you.
 
 Two optional settings apply globally. `providerID` limits reviews to one provider ID (default `omlx`). `timeoutMs` sets the total review deadline (default 30000). Check that the provider points to your intended endpoint. The provider ID alone cannot guarantee local inference.
 
