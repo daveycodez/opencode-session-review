@@ -141,7 +141,7 @@ test("lowest adapts to the live catalog without changing the session", async () 
 test("low chooses the least reasoning-enabled variant, even when the thread is off", async () => {
   const selected = { ...model, variant: "off" };
   for (const [variants, expected] of [
-    [["high", "off", "low"], "low"], [["high", "off"], "high"],
+    [["off", "on"], "on"], [["high", "off", "low"], "low"], [["high", "off"], "high"],
     [["none", "low", "minimal"], "minimal"], [["xhigh", "medium"], "medium"],
   ]) {
     const { run, calls } = await mount({

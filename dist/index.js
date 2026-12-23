@@ -1,3 +1,4 @@
+import { discover } from "./omlx.js";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { filterToolWhitespace } from "./tool-whitespace.js";
@@ -39,7 +40,7 @@ async function workspaceEdit(directory, event, name, input) {
 // OpenCode's catalog order isn't a ranking. Never invent a variant or
 // override model settings with a provider-specific "disable thinking" flag.
 const disabledEfforts = ["off", "none"];
-const thinkingEfforts = ["minimal", "low", "medium", "high", "xhigh", "max"];
+const thinkingEfforts = ["minimal", "low", "medium", "high", "xhigh", "max", "on"];
 const allEfforts = [...disabledEfforts, ...thinkingEfforts];
 function parse(text) {
     // Some models fence the complete JSON reply. Never extract a decision
@@ -211,6 +212,11 @@ const plugin = {
                     filterToolWhitespace(event);
                 }
             }));
+            if (ctx.options.omlxDiscovery === true) {
+                const registration = await discover(ctx).catch(() => undefined);
+                if (registration)
+                    hooks.push(registration);
+            }
             return dispose;
         }
         catch (error) {

@@ -1,3 +1,4 @@
+import { discover } from "./omlx.js";
 import type { Plugin } from "@opencode/plugin";
 import type { PermissionEvaluation } from "@opencode/plugin/promise/permission";
 import { lstat, realpath } from "node:fs/promises";
@@ -48,7 +49,7 @@ type FileReviews = Map<string, Promise<Verdict | undefined>>;
 // OpenCode's catalog order isn't a ranking. Never invent a variant or
 // override model settings with a provider-specific "disable thinking" flag.
 const disabledEfforts = ["off", "none"];
-const thinkingEfforts = ["minimal", "low", "medium", "high", "xhigh", "max"];
+const thinkingEfforts = ["minimal", "low", "medium", "high", "xhigh", "max", "on"];
 const allEfforts = [...disabledEfforts, ...thinkingEfforts];
 
 function parse(text: string): Verdict | undefined {
@@ -204,6 +205,10 @@ const plugin: Plugin.Plugin = {
           filterToolWhitespace(event);
         }
       }));
+      if (ctx.options.omlxDiscovery === true) {
+        const registration = await discover(ctx).catch(() => undefined);
+        if (registration) hooks.push(registration);
+      }
       return dispose;
     } catch (error) {
       await dispose();

@@ -33,26 +33,35 @@ The default review effort is `lowest`. To keep reasoning enabled for reviews, re
 }
 ```
 
-To uninstall, run `opencode plugin remove opencode-session-review` and restart the server. The plugin does not change your model catalog, discovery settings, or T3 installation.
+To uninstall, run `opencode plugin remove opencode-session-review` and restart the server. The plugin does not write OpenCode configuration or patch T3.
+
+## Optional oMLX discovery
+
+To enable automatic model settings, add `"omlxDiscovery": true` alongside `"reviewEffort": "low"` in the plugin options. Discovery is off by default. Leave the provider's `discovery` set to `{"format":"openai"}`. OpenCode chooses the visible models. The plugin reads `/v1/models/status` on startup to fill in token limits, image support and reasoning variants. Refresh the provider after a download. A running server also checks for new model IDs on catalog rebuilds and requests a reload when metadata changes. There is no background service.
+
+This option requires the global `~/.config/opencode/opencode.json` file in JSON format, an HTTPS or loopback provider URL, and an API key referenced by `{file:/absolute/path}` with permission to read model status. The plugin never follows redirects. If metadata is unavailable, OpenCode keeps normal discovery and the reviewer still runs. The plugin only adjusts models on the matching connection. Remove old manual model entries to let OpenCode follow removals as well as downloads.
+
+Reasoning options follow oMLX's reported levels with corrections for the GLM 5.3 and MiniMax M3.1 templates. Text LFM3 uses a vision engine but accepts text only. A new model's quality, sampling settings and tool support still depend on the server and checkpoint.
 
 ## One effort setting for every model
 
 `reviewEffort` changes only the review call. All models use the same setting.
 
-- `low` picks the lowest recognized effort that keeps reasoning enabled. It skips Off and None.
+- `low` picks the lowest recognized effort that keeps reasoning enabled. It skips Off and None and recognizes On for toggle-only models.
 - `lowest` (default) includes Off and None for compatibility with v0.1.0.
 - `inherit` uses the effort you selected in the thread.
 
-The plugin checks advertised variant IDs in this order, starting at `minimal` for `low`:
+The plugin checks advertised variants in the following order. The `low` setting starts at `minimal`.
 
 ```text
-off → none → minimal → low → medium → high → xhigh → max
+off → none → minimal → low → medium → high → xhigh → max → on
 ```
 
 | Available variants | Coding effort | `low` | `lowest` | `inherit` |
 | --- | --- | --- | --- | --- |
 | Off, Low, High | High | Low | Off | High |
 | Off, High | High | High | Off | High |
+| Off, On | Off | On | Off | Off |
 | None, Minimal, Low | Low | Minimal | None | Low |
 | Low, High | High | Low | Low | High |
 
