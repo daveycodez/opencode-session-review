@@ -34,7 +34,10 @@ async function mount({ options = {}, history = () => messages(), generate = () =
       evaluate = fn;
       return { dispose() { evaluate = undefined; } };
     } },
-    session: { context: ({ sessionID }) => history(sessionID) },
+    session: {
+      hook: () => ({ dispose() {} }),
+      context: ({ sessionID }) => history(sessionID),
+    },
     model: { list: () => ({ data: [{ ...model, variants: variants.map(id => ({ id })) }] }) },
     experimental: { generate: { async text(input, { signal }) {
       calls.push(input);

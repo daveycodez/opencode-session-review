@@ -4,12 +4,18 @@ Review permission requests with the model already working on your task. The plug
 
 The plugin uses the provider and model from the exact message that made the tool call. Changing models, opening parallel threads, or discovering new oMLX models requires no reviewer configuration. The review is a separate, stateless generation with no tools.
 
+## Cleaner tool calls in T3 Code
+
+Some models stream blank lines before a tool call. OpenCode can save those lines as a separate message that T3 displays as `(empty response)`. This plugin filters that separator automatically for the configured provider. No extra plugin, setting, or T3 modification is needed.
+
+The filter handles single-choice Chat Completions streams over HTTP with one JSON data line per event. It preserves leading whitespace when real text follows, as well as reasoning and tool calls. It passes through unrecognized or oversized events and stops inspecting the stream at the first visible text or tool call. Existing messages stay unchanged. This workaround tracks [T3 Code #63648](https://github.com/pingdotgg/t3code/issues/63648).
+
 ## Install from GitHub
 
 Use the OpenCode 2 installation that T3 Code runs. This plugin was tested with OpenCode 2.6.7. The compiled JavaScript is included in the repository, with no runtime package dependencies.
 
 ```sh
-git clone --branch v0.2.0 --depth 1 https://github.com/daveycodez/opencode-session-review.git
+git clone --branch v0.3.0 --depth 1 https://github.com/daveycodez/opencode-session-review.git
 cd opencode-session-review
 node -p "require('node:url').pathToFileURL(process.cwd()).href"
 ```
@@ -70,6 +76,6 @@ The reviewer receives up to four preceding user messages, the requested action, 
 
 ## Development
 
-Use Node.js 22.13+ and npm. Run `npm ci` and `npm test` to rebuild and run the offline tests. Commit changes to both `src/index.ts` and `dist/index.js` so Git installations work without a build. Run `npm pack --dry-run` to check package contents.
+Use Node.js 22.13+ and npm. Run `npm ci` and `npm test` to rebuild and run the offline tests. Commit both `src/` and `dist/` so Git installations work without a build. Run `npm pack --dry-run` to check package contents.
 
 See [OpenCode server plugin hooks](https://opencode.ai/docs/build/plugins/server/#permissions) and [T3 Code's OpenCode adapter guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-opencode.md).

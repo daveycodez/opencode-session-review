@@ -1,13 +1,13 @@
 {
   "name": "opencode-session-review",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Review OpenCode permission prompts with the active session model before they reach T3 Code.",
   "type": "module",
   "license": "MIT",
   "repository": "github:daveycodez/opencode-session-review",
   "exports": "./dist/index.js",
   "main": "./dist/index.js",
-  "files": ["dist/index.js"],
+  "files": ["dist/*.js"],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test test/*.test.js",
