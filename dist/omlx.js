@@ -29,12 +29,18 @@ export function describe(row) {
 async function connection(providerID) {
     const file = join(homedir(), ".config/opencode/opencode.json");
     const settings = JSON.parse(await readFile(file, "utf8")).providers?.[providerID]?.settings;
-    if (typeof settings?.baseURL !== "string" || typeof settings.apiKey !== "string")
+    if (typeof settings?.baseURL !== "string")
         return;
     const base = new URL(settings.baseURL);
     if (base.username || base.password || base.search || base.hash ||
         !(base.protocol === "https:" || (base.protocol === "http:" &&
             ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname))))
+        return;
+    // Only an omitted key opts into anonymous discovery. Never downgrade a
+    // configured connection if its key file is invalid or unavailable.
+    if (settings.apiKey === undefined)
+        return { baseURL: settings.baseURL, key: undefined };
+    if (typeof settings.apiKey !== "string")
         return;
     const ref = /^\{file:([^}]+)\}$/.exec(settings.apiKey)?.[1]?.replace(/^~\//, homedir() + "/");
     if (!ref || !isAbsolute(ref) || /(^|\/)\.env(\.|$)/i.test(ref))
@@ -61,7 +67,8 @@ export async function discover(ctx) {
         fetching = true;
         try {
             const response = await fetch(baseURL.replace(/\/$/, "") + "/models/status", {
-                headers: { Authorization: "Bearer " + key }, redirect: "error", signal: AbortSignal.timeout(4000),
+                headers: key === undefined ? undefined : { Authorization: "Bearer " + key },
+                redirect: "error", signal: AbortSignal.timeout(4000),
             });
             if (!response.ok)
                 return;

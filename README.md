@@ -39,7 +39,30 @@ To uninstall, run `opencode plugin remove opencode-session-review` and restart t
 
 To enable automatic model settings, add `"omlxDiscovery": true` alongside `"reviewEffort": "low"` in the plugin options. Discovery is off by default. Leave the provider's `discovery` set to `{"format":"openai"}`. OpenCode chooses the visible models. The plugin reads `/v1/models/status` on startup to fill in token limits, image support and reasoning variants. Refresh the provider after a download. A running server also checks for new model IDs on catalog rebuilds and requests a reload when metadata changes. There is no background service.
 
-This option requires the global `~/.config/opencode/opencode.json` file in JSON format, an HTTPS or loopback provider URL, and an API key referenced by `{file:/absolute/path}` with permission to read model status. The plugin never follows redirects. If metadata is unavailable, OpenCode keeps normal discovery and the reviewer still runs. The plugin only adjusts models on the matching connection. Remove old manual model entries to let OpenCode follow removals as well as downloads.
+Configure the provider in the global `~/.config/opencode/opencode.json` file in JSON format. Use HTTPS or a loopback address. For keyless oMLX, omit `apiKey` entirely. The plugin sends no Authorization header. For authenticated oMLX, set `apiKey` to `{file:/absolute/path}` with permission to read model status. An invalid or unreadable key file disables metadata discovery.
+
+For keyless Responses requests in OpenCode 2.6.7, use the native Responses adapter with your explicit oMLX base URL. The `openai-compatible/responses` adapter in this version requires a key for generation. Merge these settings into your config and replace the example URL with your server's address.
+
+```json
+{
+  "providers": {
+    "omlx": {
+      "name": "oMLX",
+      "package": "@opencode/ai/providers/openai",
+      "settings": { "baseURL": "http://127.0.0.1:8000/v1" },
+      "discovery": { "format": "openai" }
+    }
+  },
+  "plugins": [
+    {
+      "package": "opencode-session-review",
+      "options": { "reviewEffort": "low", "omlxDiscovery": true }
+    }
+  ]
+}
+```
+
+The plugin never follows redirects. If metadata is unavailable, OpenCode keeps normal discovery and the reviewer still runs. The plugin only adjusts models on the matching connection. Remove old manual model entries to let OpenCode follow removals as well as downloads.
 
 Reasoning options follow oMLX's reported levels with corrections for the GLM 5.3 and MiniMax M3.1 templates. Text LFM3 uses a vision engine but accepts text only. A new model's quality, sampling settings and tool support still depend on the server and checkpoint.
 

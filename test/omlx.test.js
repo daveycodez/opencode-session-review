@@ -29,7 +29,7 @@ test("template behavior takes precedence over engine labels", () => {
     {enable_thinking:false, reasoning_effort:"off"});
 });
 
-test("a new download refreshes metadata without creating stale or hidden models", async t => {
+async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(),"oc-omlx-"));
   const home = process.env.HOME;
   process.env.HOME=dir;
@@ -37,19 +37,41 @@ test("a new download refreshes metadata without creating stale or hidden models"
   const keyFile=join(dir,"omlx-key");
   const baseURL="http://127.0.0.1:8000/v1";
   await mkdir(join(dir,".config/opencode"),{recursive:true});
-  await writeFile(keyFile,"test-key");
-  await writeFile(join(dir,".config/opencode/opencode.json"),JSON.stringify({
-    providers:{omlx:{settings:{baseURL,apiKey:"{file:"+keyFile+"}"}}}
-  }));
+  return { keyFile, baseURL, config: join(dir,".config/opencode/opencode.json") };
+}
+
+test("an invalid or unreadable key never silently enables anonymous discovery", async t => {
+  const { keyFile, baseURL, config } = await fixture(t);
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ models: [] }));
+  for (const apiKey of [null, "", false, "inline", "{file:" + keyFile + "}"]) {
+    await writeFile(config, JSON.stringify({ providers: { omlx: { settings: { baseURL, apiKey } } } }));
+    assert.equal(await discover({ options: {} }), undefined);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("keyless discovery refreshes new downloads without sending credentials", t => checkDiscovery(t, "keyless"));
+test("key file discovery still authenticates on refresh", t => checkDiscovery(t, "key file"));
+
+async function checkDiscovery(t, auth) {
+  const { keyFile, baseURL, config } = await fixture(t);
+  const settings = { baseURL };
+  const resolved = { baseURL };
+  if (auth === "key file") {
+    await writeFile(keyFile, "test-key");
+    settings.apiKey = "{file:" + keyFile + "}";
+    resolved.apiKey = "test-key";
+  }
+  await writeFile(config, JSON.stringify({ providers: { omlx: { settings } } }));
   let transform, loads=0, reloads=0;
   const models=[];
   const editor={
-    provider:{get:()=>({provider:{settings:{baseURL,apiKey:"test-key"}}})},
+    provider:{get:()=>({provider:{settings:resolved}})},
     list:()=>models,update:(_,id,fn)=>fn(models.find(m=>m.id===id)),
   };
   const ctx={options:{},model:{transform:fn=>{transform=fn;return {dispose(){}};},
     reload:async()=>{reloads++;transform(editor);}}};
-  t.mock.method(globalThis,"fetch",async (url,opts)=>{
+  const fetch = t.mock.method(globalThis,"fetch",async (url,opts)=>{
     assert.equal(url,baseURL+"/models/status");
     assert.equal(opts.redirect,"error");
     loads++;
@@ -67,7 +89,16 @@ test("a new download refreshes metadata without creating stale or hidden models"
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(loads,2);
   assert.equal(reloads,1);
+  for (const call of fetch.mock.calls) {
+    const headers = new Headers(call.arguments[1].headers);
+    assert.equal(headers.get("Authorization"), auth === "keyless" ? null : "Bearer test-key");
+  }
+  resolved.apiKey = "workspace-key";
+  models.push(blank("other"));
+  transform(editor);
+  assert.equal(loads, 2);
+  assert.deepEqual(models.pop().variants, []);
   assert.deepEqual(models.map(m=>m.id),["first","new"]);
   assert.deepEqual(models[1].variants.map(v=>v.id),["high"]);
   await registration.dispose();
-});
+}
