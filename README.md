@@ -10,32 +10,30 @@ Some models stream blank lines before a tool call. OpenCode can save those lines
 
 The filter handles single-choice Chat Completions streams over HTTP with one JSON data line per event. It preserves leading whitespace when real text follows, as well as reasoning and tool calls. It passes through unrecognized or oversized events and stops inspecting the stream at the first visible text or tool call. Existing messages stay unchanged. This workaround tracks [T3 Code #63648](https://github.com/pingdotgg/t3code/issues/63648).
 
-## Install from GitHub
+## Install
 
-Use the OpenCode 2 installation that T3 Code runs. This plugin was tested with OpenCode 2.6.7. The compiled JavaScript is included in the repository, with no runtime package dependencies.
+Run this with the OpenCode 2 installation that T3 Code uses. Tested with OpenCode 2.6.7.
 
 ```sh
-git clone --branch v0.3.0 --depth 1 https://github.com/daveycodez/opencode-session-review.git
-cd opencode-session-review
-node -p "require('node:url').pathToFileURL(process.cwd()).href"
+opencode plugin add opencode-session-review
 ```
 
-In the OpenCode global configuration for that installation, add the **directory URL** printed above to the existing `plugins` array. Replace any other automatic permission reviewer so two reviewers cannot act on the same request.
+Use only one automatic permission reviewer. If you previously installed this plugin from a local directory, remove its old entry. Restart OpenCode when idle. In T3 Code, refresh providers, select **OpenCode**, choose an oMLX model and use **Auto**.
+
+The default review effort is `lowest`. To keep reasoning enabled for reviews, replace the installed entry in the `plugins` array of `opencode.json` with the following object.
 
 ```json
 {
   "plugins": [
     {
-      "package": "file:///absolute/path/to/opencode-session-review",
+      "package": "opencode-session-review",
       "options": { "reviewEffort": "low" }
     }
   ]
 }
 ```
 
-Keep the directory in place. Restart the OpenCode server when idle. If T3 manages the server, refresh the provider and open a fresh thread. If necessary, relaunch T3 Code when other work has finished.
-
-In T3 Code, select **OpenCode**, choose an oMLX model, and leave permissions on **Auto**. To uninstall, remove this entry and restart the server. The plugin does not change your model catalog, discovery settings, or T3 installation.
+To uninstall, run `opencode plugin remove opencode-session-review` and restart the server. The plugin does not change your model catalog, discovery settings, or T3 installation.
 
 ## One effort setting for every model
 
