@@ -32,7 +32,7 @@ async function mount({ options = {}, directory, history = () => messages(), gene
   const calls = [];
   const hooks = new Map();
   const dispose = await plugin.setup({
-    options,
+    options: { log: false, ...options },
     location: { directory },
     permission: { hook(name, fn) {
       assert.equal(name, "evaluate");
@@ -232,14 +232,14 @@ test("workspace edits require authorization and cannot overrule a denial", async
 test("file approval never carries over to shell actions", async t => {
   const fixture = await workspace(t);
   const records = fixture.history();
-  const command = "git status --short";
+  const command = "npm run check";
   records.at(-1).content.push({ type: "tool", id: "other", name: "shell",
     state: { status: "running", input: { command } } });
   const { run, calls } = await mount({ ...fixture, history: () => records });
   await run(fixture.event);
   await run(request({ resources: [command], source: { messageID: "turn", id: "other" } }));
   assert.equal(calls.length, 2);
-  assert.match(calls[1].prompt, /git status --short/);
+  assert.match(calls[1].prompt, /npm run check/);
   assert.match(calls[1].prompt, /Don't commit/);
 });
 
