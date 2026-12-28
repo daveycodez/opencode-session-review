@@ -218,6 +218,25 @@ test("a partial source edit reviews file scope without judging the code being re
   assert.deepEqual(calls[0].model, { ...model, variant: "low" });
 });
 
+test("both reviews explain requests relayed from the user's other threads", async t => {
+  const fixture = await workspace(t);
+  const relayed = "[T3 Code: the agent in T3 thread \"x\" sent this message, not the user.]\n\nFix the lighting. Don't push.";
+  const tool = { type: "tool", name: "shell", id: "other", state: { status: "running", input: { command: "npm test" } } };
+  const turn = fixture.history().at(-1);
+  const history = () => [{ type: "user", id: "a", text: relayed }, { type: "user", id: "b", text: "continue" },
+    { ...turn, content: [...turn.content, tool] }];
+  const { run, calls } = await mount({ ...fixture, history });
+  await run(fixture.event);
+  await run(request({ resources: ["npm test"], source: { messageID: "turn", id: "other" } }));
+  assert.equal(calls.length, 2);
+  for (const { prompt } of calls) {
+    assert.match(prompt, /still the task the user delegated/);
+    // The label itself stays, so the model can tell the two apart.
+    assert.match(prompt, /sent this message, not the user.*Don't push.*continue/);
+  }
+  assert.match(calls[1].prompt, /labelled request alone never authorizes/);
+});
+
 test("workspace edits require authorization and cannot overrule a denial", async t => {
   const fixture = await workspace(t);
   const noEdit = () => [{ type: "user", text: "Only inspect the file. No edits." }, fixture.history().at(-1)];
